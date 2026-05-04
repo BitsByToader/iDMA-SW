@@ -9,8 +9,8 @@
 #include "idma_common.h"
 
 #define DEVICE_FILE "/dev/idma"
-#define BUFFER_SIZE 4*1024  /* Exactly 1 Page to prevent SG-list corruption in current driver */
-#define ITERATIONS  5     /* Number of transfers to average */
+#define BUFFER_SIZE 8*512-1  /* Depth of the stream design's FIFO. */
+#define ITERATIONS  100     /* Number of transfers to average */
 
 /* Helper to calculate time difference in seconds */
 double get_elapsed_time(struct timespec *start, struct timespec *end) {
@@ -20,7 +20,8 @@ double get_elapsed_time(struct timespec *start, struct timespec *end) {
 
 int main() {
     int fd;
-    struct idma_ioctl_data data;
+    struct idma_ioctl_data tx_data;
+    struct idma_ioctl_data rx_data;
     char *src_buf, *dst_buf;
     struct timespec start_time, end_time;
     double total_time = 0.0;
@@ -46,21 +47,38 @@ int main() {
     memset(dst_buf, 0x00, BUFFER_SIZE);
 
     /* Setup IOCTL Data */
-    data.src_ptr = (unsigned long)src_buf;
-    data.dst_ptr = (unsigned long)dst_buf; 
-    data.len = BUFFER_SIZE;
-    data.mode = MODE_MEM_TO_MEM;
+    tx_data.src_ptr = (unsigned long)src_buf;
+    tx_data.dst_ptr = 0; 
+    tx_data.len = BUFFER_SIZE;
+    tx_data.mode = MODE_MEM_TO_STREAM;
+
+    rx_data.src_ptr = 0;
+    rx_data.dst_ptr = (unsigned long)dst_buf; 
+    rx_data.len = BUFFER_SIZE;
+    rx_data.mode = MODE_STREAM_TO_MEM;
 
     printf("[Benchmark] Running %d iterations of %d bytes...\n", ITERATIONS, BUFFER_SIZE);
 
     /* WARM-UP RUN (Don't measure this one, ensures caches/TLB are hot) */
-    ioctl(fd, IOCTL_DMA_SUBMIT, &data);
+    if (ioctl(fd, IOCTL_DMA_SUBMIT, &tx_data) < 0) {
+        perror("DMA IOCTL Failed during TX warm-up.");
+        goto cleanup;
+    };
+    if (ioctl(fd, IOCTL_DMA_SUBMIT, &rx_data) < 0) {
+        perror("DMA IOCTL Failed during RX warm-up.");
+        goto cleanup;
+    }
 
     /* ACTUAL BENCHMARK LOOP */
     clock_gettime(CLOCK_MONOTONIC, &start_time);
 
     for (int i = 0; i < ITERATIONS; i++) {
-        if (ioctl(fd, IOCTL_DMA_SUBMIT, &data) < 0) {
+        if (ioctl(fd, IOCTL_DMA_SUBMIT, &tx_data) < 0) {
+            perror("DMA IOCTL Failed during benchmark");
+            goto cleanup;
+        }
+
+        if (ioctl(fd, IOCTL_DMA_SUBMIT, &rx_data) < 0) {
             perror("DMA IOCTL Failed during benchmark");
             goto cleanup;
         }

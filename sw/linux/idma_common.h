@@ -5,10 +5,10 @@
 #include <linux/types.h>
 
 /* Helper Constants */
-#define MY_DMA_MAGIC 'I'
-#define MODE_MEM_TO_MEM    0
-#define MODE_MEM_TO_STREAM 1
-#define MODE_STREAM_TO_MEM 2
+#define MY_DMA_MAGIC        'I'
+#define MODE_MEM_TO_MEM     0
+#define MODE_MEM_TO_STREAM  1
+#define MODE_STREAM_TO_MEM  2
 
 /* * User -> Kernel Interface
  * @src_ptr: Userspace virtual address of the source buffer (ignored in dev2mem mode).

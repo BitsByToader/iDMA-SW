@@ -41,7 +41,7 @@ clean:
 program:
 	sudo fpgautil -R -n full
 	sudo fpgautil -b /lib/firmware/idma/idma_bitstream.bit.bin -o idma-overlay.dtbo -f Full -n full
-	sudo fpgautil -b /lib/firmware/idma/idma_bitstream.bit.bin -f Full # FIXME: for some reason, above command sets overlay correctly, but doesn't program FPGA correctly. this one does.
+	sudo fpgautil -b /lib/firmware/idma/idma_bitstream.bit.bin # FIXME: for some reason, above command sets overlay correctly, but doesn't program FPGA correctly. this one does.
 	sudo devmem 0x00FD360000 32 0x000003B1
 	sudo devmem 0x00FD360014 32 0x000003B1
 	sudo devmem 0x00FD370000 32 0x000003B1
