@@ -1,12 +1,16 @@
 # Makefile for On-Target Compilation
 
+# Uncomment the lines below for debug
+# ccflags-y += -DDEBUG -g
+ccflags-y += -g
+
 # Kernel module object file(s)
 # List both the provider and client here
 obj-m += idma_provider.o
 obj-m += idma_client.o
 
 # Path to the kernel source/headers for the currently running kernel
-CC := gcc
+CC := gcc -g -fno-omit-frame-pointer
 #KERNEL_SRC := /lib/modules/$(shell uname -r)/build
 KERNEL_SRC := /lib/modules/6.6.40-xilinx-g68aa9b010ac4/build
 

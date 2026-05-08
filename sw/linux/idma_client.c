@@ -13,6 +13,31 @@
 
 static struct dma_chan *dma_chan;
 
+/* Job Context Structure to track in-flight transfers */
+struct idma_job_ctx {
+    bool in_use;
+    struct completion comp;
+    
+    unsigned int mode;
+    
+    /* Source cleanup tracking */
+    struct page **src_pages;
+    struct scatterlist *src_sg;
+    int src_n_pages;
+    int src_n_ents;
+
+    /* Dest cleanup tracking */
+    struct page **dst_pages;
+    struct scatterlist *dst_sg;
+    int dst_n_pages;
+    int dst_n_ents;
+};
+
+/* File private data to hold the job array */
+struct idma_client_buf {
+    struct idma_job_ctx jobs[MAX_IDMA_JOBS];
+};
+
 /* 
  * Callback: Called when the backend finishes the job 
  */
@@ -83,129 +108,166 @@ static int pin_and_map_buffer(unsigned long user_addr, size_t len, int write,
 
 static long my_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
-    struct idma_ioctl_data data;
-    struct dma_async_tx_descriptor *tx = NULL;
-    struct dma_slave_config cfg = {0};
-    
-    /* Memory tracking */
-    struct page **src_pages = NULL, **dst_pages = NULL;
-    struct scatterlist *src_sg = NULL, *dst_sg = NULL;
-    int src_n_pages = 0, dst_n_pages = 0;
-    int src_n_ents = 0, dst_n_ents = 0;
-    int ret = 0;
-    dma_cookie_t cookie;
-
-    DECLARE_COMPLETION_ONSTACK(dma_comp);
-
-    if (cmd != IOCTL_DMA_SUBMIT) return -EINVAL;
-    if (copy_from_user(&data, (void __user *)arg, sizeof(data))) return -EFAULT;
+    struct idma_client_buf *cbuf = file->private_data;
 
     if (!dma_chan) return -ENODEV;
 
-    pr_info("[iDMA][Frontend] Prepping transfer...\n");
+    if (cmd == IOCTL_DMA_SUBMIT_ASYNC) {
+        struct idma_ioctl_data data;
+        struct idma_job_ctx *ctx;
+        struct dma_async_tx_descriptor *tx = NULL;
+        struct dma_slave_config cfg = {0};
+        int ret = 0;
 
-    /* --- SETUP BASED ON MODE --- */
-    
-    if (data.mode == MODE_MEM_TO_MEM) {
-        /* MEMCPY: Pin Source and Dest */
+        if (copy_from_user(&data, (void __user *)arg, sizeof(data))) return -EFAULT;
+        if (data.job_id < 0 || data.job_id >= MAX_IDMA_JOBS) return -EINVAL;
+
+        ctx = &cbuf->jobs[data.job_id];
+        if (ctx->in_use) return -EBUSY; /* Job ID is currently flying */
+
+        ctx->in_use = true;
+        ctx->mode = data.mode;
+        reinit_completion(&ctx->comp);
+
+        /* Reset tracking arrays */
+        ctx->src_pages = NULL; ctx->src_sg = NULL;
+        ctx->dst_pages = NULL; ctx->dst_sg = NULL;
+
+        /* --- SETUP BASED ON MODE --- */
+        if (data.mode == MODE_MEM_TO_MEM) {
+            ret = pin_and_map_buffer(data.src_ptr, data.len, 0, &ctx->src_pages, &ctx->src_sg, &ctx->src_n_pages, &ctx->src_n_ents);
+            if (ret) goto err_out;
+
+            ret = pin_and_map_buffer(data.dst_ptr, data.len, 1, &ctx->dst_pages, &ctx->dst_sg, &ctx->dst_n_pages, &ctx->dst_n_ents);
+            if (ret) goto err_out;
+
+            tx = dmaengine_prep_dma_memcpy(dma_chan, 
+                                           sg_dma_address(ctx->dst_sg), 
+                                           sg_dma_address(ctx->src_sg), 
+                                           data.len, 
+                                           DMA_CTRL_ACK | DMA_PREP_INTERRUPT);
+
+        } else if (data.mode == MODE_MEM_TO_STREAM) {
+            cfg.direction = DMA_MEM_TO_DEV;
+            cfg.dst_addr = 0;
+            cfg.dst_addr_width = DMA_SLAVE_BUSWIDTH_8_BYTES;
+            dmaengine_slave_config(dma_chan, &cfg);
+
+            ret = pin_and_map_buffer(data.src_ptr, data.len, 0, &ctx->src_pages, &ctx->src_sg, &ctx->src_n_pages, &ctx->src_n_ents);
+            if (ret) goto err_out;
+
+            tx = dmaengine_prep_slave_sg(dma_chan, ctx->src_sg, ctx->src_n_ents, 
+                                         DMA_MEM_TO_DEV, DMA_CTRL_ACK | DMA_PREP_INTERRUPT);
+
+        } else if (data.mode == MODE_STREAM_TO_MEM) {
+            cfg.direction = DMA_DEV_TO_MEM;
+            cfg.src_addr = 0;
+            cfg.src_addr_width = DMA_SLAVE_BUSWIDTH_8_BYTES;
+            dmaengine_slave_config(dma_chan, &cfg);
+
+            ret = pin_and_map_buffer(data.dst_ptr, data.len, 1, &ctx->dst_pages, &ctx->dst_sg, &ctx->dst_n_pages, &ctx->dst_n_ents);
+            if (ret) goto err_out;
+
+            tx = dmaengine_prep_slave_sg(dma_chan, ctx->dst_sg, ctx->dst_n_ents, 
+                                         DMA_DEV_TO_MEM, DMA_CTRL_ACK | DMA_PREP_INTERRUPT);
+        }
+
+        if (!tx) {
+            ret = -EIO;
+            goto err_out;
+        }
+
+        /* --- SUBMIT & RETURN INSTANTLY --- */
+        tx->callback = dma_callback_func;
+        tx->callback_param = &ctx->comp;
+
+        dmaengine_submit(tx);
+        dma_async_issue_pending(dma_chan);
+
+        return 0;
+
+err_out:
+        /* Partial cleanup if mapping fails mid-way */
+        if (ctx->src_pages) {
+            dma_unmap_sg(dma_chan->device->dev, ctx->src_sg, ctx->src_n_pages, DMA_TO_DEVICE);
+            unpin_user_pages(ctx->src_pages, ctx->src_n_pages);
+            kvfree(ctx->src_sg); kvfree(ctx->src_pages);
+        }
+        if (ctx->dst_pages) {
+            dma_unmap_sg(dma_chan->device->dev, ctx->dst_sg, ctx->dst_n_pages, DMA_FROM_DEVICE);
+            unpin_user_pages(ctx->dst_pages, ctx->dst_n_pages);
+            kvfree(ctx->dst_sg); kvfree(ctx->dst_pages);
+        }
+        ctx->in_use = false;
+        return ret;
+    }
+
+    if (cmd == IOCTL_DMA_WAIT) {
+        int job_id;
+        struct idma_job_ctx *ctx;
+
+        if (copy_from_user(&job_id, (void __user *)arg, sizeof(job_id))) return -EFAULT;
+        if (job_id < 0 || job_id >= MAX_IDMA_JOBS) return -EINVAL;
+
+        ctx = &cbuf->jobs[job_id];
+        if (!ctx->in_use) return -EINVAL; /* Waiting on idle ID */
+
+        /* Wait for completion */
+        if (!wait_for_completion_timeout(&ctx->comp, msecs_to_jiffies(5000))) {
+            dmaengine_terminate_all(dma_chan);
+            pr_warn("[iDMA][Frontend] Job %d Timed out!\n", job_id);
+	    	// TODO: Return some error here.
+		}
+
+        /* --- CLEANUP --- */
+        if (ctx->mode == MODE_MEM_TO_MEM || ctx->mode == MODE_MEM_TO_STREAM) {
+            dma_unmap_sg(dma_chan->device->dev, ctx->src_sg, ctx->src_n_pages, DMA_TO_DEVICE);
+            unpin_user_pages(ctx->src_pages, ctx->src_n_pages);
+            kvfree(ctx->src_sg);
+            kvfree(ctx->src_pages);
+        }
         
-        // Map Source (Read from User -> DMA TO DEV)
-        ret = pin_and_map_buffer(data.src_ptr, data.len, 0, &src_pages, &src_sg, &src_n_pages, &src_n_ents);
-        if (ret) goto out;
+        if (ctx->mode == MODE_MEM_TO_MEM || ctx->mode == MODE_STREAM_TO_MEM) {
+            dma_unmap_sg(dma_chan->device->dev, ctx->dst_sg, ctx->dst_n_pages, DMA_FROM_DEVICE);
+            unpin_user_pages(ctx->dst_pages, ctx->dst_n_pages);
+            kvfree(ctx->dst_sg);
+            kvfree(ctx->dst_pages);
+        }
 
-        // Map Dest (Write to User -> DMA FROM DEV)
-        ret = pin_and_map_buffer(data.dst_ptr, data.len, 1, &dst_pages, &dst_sg, &dst_n_pages, &dst_n_ents);
-        if (ret) goto out;
-
-        pr_info("[iDMA][Frontend]Pinned and mapped buffers for transfer.\n");
-
-        /* NOTE: dmaengine_prep_dma_memcpy usually takes dma_addr_t, not SG list.
-           Real efficient drivers implement prep_dma_sg for memcpy. 
-           For this example, we take the first mapped chunk. */
-        tx = dmaengine_prep_dma_memcpy(dma_chan, 
-                                       sg_dma_address(dst_sg), 
-                                       sg_dma_address(src_sg), 
-                                       data.len, 
-                                       DMA_CTRL_ACK | DMA_PREP_INTERRUPT);
-
-    } else if (data.mode == MODE_MEM_TO_STREAM) {
-        /* MEM -> STREAM */
-
-        // Configure Stream (Slave)
-        cfg.direction = DMA_MEM_TO_DEV;
-        cfg.dst_addr = 0;
-        cfg.dst_addr_width = DMA_SLAVE_BUSWIDTH_8_BYTES;
-        dmaengine_slave_config(dma_chan, &cfg);
-
-        // Map Source Memory
-        ret = pin_and_map_buffer(data.src_ptr, data.len, 0, &src_pages, &src_sg, &src_n_pages, &src_n_ents);
-        if (ret) goto out;
-
-        // Prep Slave SG
-        tx = dmaengine_prep_slave_sg(dma_chan, src_sg, src_n_ents, 
-                                     DMA_MEM_TO_DEV, DMA_CTRL_ACK | DMA_PREP_INTERRUPT);
-
-    } else if (data.mode == MODE_STREAM_TO_MEM) {
-        /* STREAM -> MEM */
-
-        // Configure Stream (Slave)
-        cfg.direction = DMA_DEV_TO_MEM;
-        cfg.src_addr = 0;
-        cfg.src_addr_width = DMA_SLAVE_BUSWIDTH_8_BYTES;
-        dmaengine_slave_config(dma_chan, &cfg);
-
-        // Map Dest Memory
-        ret = pin_and_map_buffer(data.dst_ptr, data.len, 1, &dst_pages, &dst_sg, &dst_n_pages, &dst_n_ents);
-        if (ret) goto out;
-
-        // Prep Slave SG
-        tx = dmaengine_prep_slave_sg(dma_chan, dst_sg, dst_n_ents, 
-                                     DMA_DEV_TO_MEM, DMA_CTRL_ACK | DMA_PREP_INTERRUPT);
+        ctx->in_use = false; /* Free the ID for reuse! */
+        return 0;
     }
 
-    pr_info("[iDMA][Frontend] Prepped transfer. Submitting...\n");
+    return -EINVAL;
+}
 
-    if (!tx) {
-        ret = -EIO;
-        goto out;
+static int idma_open(struct inode *inode, struct file *file)
+{
+    struct idma_client_buf *cbuf;
+    int i;
+
+    cbuf = kzalloc(sizeof(*cbuf), GFP_KERNEL);
+    if (!cbuf) return -ENOMEM;
+
+    for (i = 0; i < MAX_IDMA_JOBS; i++) {
+        init_completion(&cbuf->jobs[i].comp);
     }
 
-    /* --- SUBMIT --- */
-    tx->callback = dma_callback_func;
-    tx->callback_param = &dma_comp;
+    file->private_data = cbuf;
+    return 0;
+}
 
-    cookie = dmaengine_submit(tx);
-    dma_async_issue_pending(dma_chan);
-
-    /* Wait for completion (Timeout 1s) */
-    if (!wait_for_completion_timeout(&dma_comp, msecs_to_jiffies(1000))) {
-        dmaengine_terminate_all(dma_chan);
-        ret = -ETIMEDOUT;
-        pr_warn("[iDMA][Frontend] Timed out!\n");
-    }
-
-    pr_info("[iDMA][Frontend] Transfer done.\n");
-
-out:
-    /* --- CLEANUP --- */
-    if (src_pages) {
-        dma_unmap_sg(dma_chan->device->dev, src_sg, src_n_pages, DMA_TO_DEVICE);
-        unpin_user_pages(src_pages, src_n_pages);
-        kvfree(src_sg);
-        kvfree(src_pages);
-    }
-    if (dst_pages) {
-        dma_unmap_sg(dma_chan->device->dev, dst_sg, dst_n_pages, DMA_FROM_DEVICE);
-        unpin_user_pages(dst_pages, dst_n_pages);
-        kvfree(dst_sg);
-        kvfree(dst_pages);
-    }
-    
-    return ret;
+static int idma_release(struct inode *inode, struct file *file)
+{
+    struct idma_client_buf *cbuf = file->private_data;
+    if (cbuf) kfree(cbuf);
+    return 0;
 }
 
 static const struct file_operations my_fops = {
     .owner = THIS_MODULE,
+	.open = idma_open,
+    .release = idma_release,
     .unlocked_ioctl = my_ioctl,
 };
 

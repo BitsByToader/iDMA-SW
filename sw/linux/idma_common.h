@@ -5,6 +5,7 @@
 #include <linux/types.h>
 
 /* Helper Constants */
+#define MAX_IDMA_JOBS       1024
 #define MY_DMA_MAGIC        'I'
 #define MODE_MEM_TO_MEM     0
 #define MODE_MEM_TO_STREAM  1
@@ -21,8 +22,10 @@ struct idma_ioctl_data {
     __u64 dst_ptr;
     __u32 len;
     __u32 mode;
+    __u32 job_id;
 };
 
-#define IOCTL_DMA_SUBMIT _IOW(MY_DMA_MAGIC, 1, struct idma_ioctl_data)
+#define IOCTL_DMA_SUBMIT_ASYNC  _IOW(MY_DMA_MAGIC, 5, struct idma_ioctl_data)
+#define IOCTL_DMA_WAIT          _IOW(MY_DMA_MAGIC, 6, __u32)
 
 #endif

@@ -87,7 +87,7 @@ static void idma_feed_hardware(struct idma_dev *mdev)
         /* Check if the hardware can accept another job */
         status = readq(mdev->regs + IDMA_REG_STATUS);
         if (status & IDMA_STATUS_FIFO_FULL) {
-            pr_info("[iDMA][Backend] Descriptor FIFO is full. Job is stalled until FIFO empties.\n");
+            pr_debug("[iDMA][Backend] Descriptor FIFO is full. Job is stalled until FIFO empties.\n");
             break; /* Hardware FIFO is full, stop feeding! */
         }
 
@@ -99,7 +99,7 @@ static void idma_feed_hardware(struct idma_dev *mdev)
         list_move_tail(&vd->node, &mdev->submitted_jobs);
 
         /* Write to the hardware register to queue it up */
-        pr_info("[iDMA][Backend] Submitting DMA Chain (Physical Addr: %pad)\n", &sw_desc->hw_paddr);
+        pr_debug("[iDMA][Backend] Submitting DMA Chain (Physical Addr: %pad)\n", &sw_desc->hw_paddr);
         writeq(sw_desc->hw_paddr, mdev->regs + IDMA_REG_DESC_ADDR);
     }
 }
@@ -112,7 +112,7 @@ static irqreturn_t idma_irq_handler(int irq, void *dev_id)
 
     spin_lock_irqsave(&mdev->vchan.lock, flags);
 
-    pr_info("[iDMA][Backend] Got IRQ!");
+    pr_debug("[iDMA][Backend] Got IRQ!");
 
     /* Complete the oldest submitted job */
     vd = list_first_entry_or_null(&mdev->submitted_jobs, struct virt_dma_desc, node);
@@ -169,12 +169,12 @@ static struct dma_async_tx_descriptor *idma_prep_memcpy(
     struct idma_dev *mdev = to_idma_dev(chan);
     struct idma_sw_desc *desc;
 
-    pr_info("[iDMA][Backend] Begin prep memcpy.\n");
+    pr_debug("[iDMA][Backend] Begin prep memcpy.\n");
 
     desc = kzalloc(sizeof(*desc), GFP_NOWAIT);
     if (!desc) return NULL;
 
-    pr_info("\tAllocated SW descriptor.\n");
+    pr_debug("\tAllocated SW descriptor.\n");
 
     desc->desc_cnt = 1;
     desc->hw_vaddr = dma_alloc_coherent(mdev->dma_dev.dev,
@@ -185,7 +185,7 @@ static struct dma_async_tx_descriptor *idma_prep_memcpy(
         return NULL;
     }
 
-    pr_info("\tAllocated HW descriptor.\n");
+    pr_debug("\tAllocated HW descriptor.\n");
 
     desc->hw_vaddr[0].length = len;
     desc->hw_vaddr[0].flags  = IDMA_FLAGS_BASE | IDMA_FLAG_IRQ_EN | IDMA_SET_PROT(IDMA_PROT_MEM, IDMA_PROT_MEM);
@@ -193,8 +193,8 @@ static struct dma_async_tx_descriptor *idma_prep_memcpy(
     desc->hw_vaddr[0].src = src;
     desc->hw_vaddr[0].dst = dest;
 
-    pr_info("[iDMA][Backend] Prepped mem2mem transfer. Descriptor at virt address: %p. Phys addr: %llx\n", desc->hw_vaddr, desc->hw_paddr);
-    pr_info("[iDMA][Backend] \tSRC addr: %llx. DST addr: %llx. Next desc: %llx.\n", desc->hw_vaddr[0].src, desc->hw_vaddr[0].dst, desc->hw_vaddr[0].next_desc);
+    pr_debug("[iDMA][Backend] Prepped mem2mem transfer. Descriptor at virt address: %p. Phys addr: %llx\n", desc->hw_vaddr, desc->hw_paddr);
+    pr_debug("[iDMA][Backend] \tSRC addr: %llx. DST addr: %llx. Next desc: %llx.\n", desc->hw_vaddr[0].src, desc->hw_vaddr[0].dst, desc->hw_vaddr[0].next_desc);
 
     return vchan_tx_prep(&mdev->vchan, &desc->vdesc, flags);
 }
@@ -222,7 +222,7 @@ static struct dma_async_tx_descriptor *idma_prep_slave_sg(
         return NULL;
     }
 
-    pr_info("[iDMA][Backend] Prepping SG transfer with %d descriptors.\n", sg_len);
+    pr_debug("[iDMA][Backend] Prepping SG transfer with %d descriptors.\n", sg_len);
     for_each_sg(sgl, sg, sg_len, i) {
         desc->hw_vaddr[i].length = sg_dma_len(sg);
 
@@ -245,8 +245,8 @@ static struct dma_async_tx_descriptor *idma_prep_slave_sg(
             desc->hw_vaddr[i].next_desc = desc->hw_paddr + ((i + 1) * sizeof(struct idma_hw_desc));
         }
 
-        pr_info("[iDMA][Backend] \tPrepped descriptor for stream transfer. Descriptor at virt address: %p. Phys addr: %llx\n", &desc->hw_vaddr[i], desc->hw_paddr + (i* sizeof(struct idma_hw_desc)));
-        pr_info("[iDMA][Backend] \t\tSRC addr: %llx. DST addr: %llx. Next desc: %llx.\n", desc->hw_vaddr[i].src, desc->hw_vaddr[i].dst, desc->hw_vaddr[i].next_desc);
+        pr_debug("[iDMA][Backend] \tPrepped descriptor for stream transfer. Descriptor at virt address: %p. Phys addr: %llx\n", &desc->hw_vaddr[i], desc->hw_paddr + (i* sizeof(struct idma_hw_desc)));
+        pr_debug("[iDMA][Backend] \t\tSRC addr: %llx. DST addr: %llx. Next desc: %llx.\n", desc->hw_vaddr[i].src, desc->hw_vaddr[i].dst, desc->hw_vaddr[i].next_desc);
     }
 
     return vchan_tx_prep(&mdev->vchan, &desc->vdesc, flags);
@@ -289,7 +289,7 @@ static int idma_terminate_all(struct dma_chan *chan)
     /* Free cleared jobs. */
     vchan_dma_desc_free_list(&mdev->vchan, &head);
     
-    pr_info("[iDMA][Backend] Terminated all pending software descriptors.\n");
+    pr_debug("[iDMA][Backend] Terminated all pending software descriptors.\n");
     return 0;
 }
 
@@ -299,12 +299,12 @@ static int idma_probe(struct platform_device *pdev)
     struct dma_device *dma;
     int ret;
 
-    pr_info("[iDMA][Backend] Begin iDMA probe.\n");
+    pr_debug("[iDMA][Backend] Begin iDMA probe.\n");
     
     // Alloc memory for data structures.
     mdev = devm_kzalloc(&pdev->dev, sizeof(*mdev), GFP_KERNEL);
     if (!mdev) return -ENOMEM;
-    pr_info("[iDMA][Backend] Allocated memory for device structures.\n");   
+    pr_debug("[iDMA][Backend] Allocated memory for device structures.\n");   
     
     /* Get mapped hardware registers */
     mdev->regs = devm_platform_ioremap_resource(pdev, 0);
@@ -342,7 +342,7 @@ static int idma_probe(struct platform_device *pdev)
 
     INIT_LIST_HEAD(&dma->channels);
     INIT_LIST_HEAD(&mdev->submitted_jobs);
-    pr_info("[iDMA][Backend] Initiated DMA channels.\n");
+    pr_debug("[iDMA][Backend] Initiated DMA channels.\n");
 
     vchan_init(&mdev->vchan, dma);
     mdev->vchan.desc_free = idma_desc_free;
@@ -357,10 +357,10 @@ static int idma_probe(struct platform_device *pdev)
         dma_async_device_unregister(dma);
         return ret;
     }
-    pr_info("[iDMA][Backend] IRQ registered!\n");
+    pr_debug("[iDMA][Backend] IRQ registered!\n");
 
     platform_set_drvdata(pdev, mdev);
-    pr_info("[iDMA][Backend] Registered async DMA.\n");
+    pr_debug("[iDMA][Backend] Registered async DMA.\n");
     pr_info("[iDMA][Backend] iDMA Provider Loaded.\n");
 
     return 0;
