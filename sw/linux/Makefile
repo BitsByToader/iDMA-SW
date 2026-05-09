@@ -42,8 +42,7 @@ clean:
 
 # Target for loading the bitstream onto the FPGA
 # TEMP FIX: After custom kernel, also write to AFIFM registers in order to set AXI ports to 64bit.
-program:
-	sudo fpgautil -R -n full
+program: overlay
 	sudo fpgautil -b /lib/firmware/idma/idma_bitstream.bit.bin -o idma-overlay.dtbo -f Full -n full
 	sudo fpgautil -b /lib/firmware/idma/idma_bitstream.bit.bin # FIXME: for some reason, above command sets overlay correctly, but doesn't program FPGA correctly. this one does.
 	sudo devmem 0x00FD360000 32 0x000003B1
@@ -52,6 +51,7 @@ program:
 	sudo devmem 0x00FD370014 32 0x000003B1
 	sudo devmem 0x00FD380000 32 0x000003B1
 	sudo devmem 0x00FD380014 32 0x000003B1
+	sudo sysctl -w vm.nr_hugepages=512 # Allocate some HugeTLB pages (2MB vs standard 4KB) to increase DMA performace (fewer allocations).
 
 
 # Target for loading the modules (Order matters: Provider first, then Client)

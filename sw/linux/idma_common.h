@@ -5,7 +5,7 @@
 #include <linux/types.h>
 
 /* Helper Constants */
-#define MAX_IDMA_JOBS       1024
+#define MAX_IDMA_JOBS       4096
 #define MY_DMA_MAGIC        'I'
 #define MODE_MEM_TO_MEM     0
 #define MODE_MEM_TO_STREAM  1

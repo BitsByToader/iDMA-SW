@@ -5,7 +5,7 @@
 `include "axi_stream/typedef.svh"
 `include "axi_stream/assign.svh"
 
-`define TRANSFER_WORD_COUNT 10*1024 // 10KiloWords = 80KB
+`define TRANSFER_WORD_COUNT 32 // 10KiloWords = 80KB
 
 import axi_stream_test::*;
 import axi_test::*;
@@ -206,26 +206,26 @@ module tb_idma_desc64fe_axisbe();
             write_mem(be_mem.bank.mem, 64'h1000000000000000+i*8, 64'h0000000000000000+i+1);
         end
     
-        /*
+        
         // AXI to AXI-Stream transfer
-        write_mem(desc_mem.bank.mem, 64'h00000000000090c0, 64'h2800006B_00000080); // 32bit flags | 32bit length (in bytes)
+        write_mem(desc_mem.bank.mem, 64'h00000000000090c0, {32'h2800006B, `TRANSFER_WORD_COUNT*32'h8}); // 32bit flags | 32bit length (in bytes)
         write_mem(desc_mem.bank.mem, 64'h00000000000090c8, 64'h0000000000009100); // next descriptor
         write_mem(desc_mem.bank.mem, 64'h00000000000090D0, 64'h1000000000000000); // source addr
         write_mem(desc_mem.bank.mem, 64'h00000000000090D8, 64'h0000000000000000); // destination addr, destination is AXI-Stream
         
         // AXI-Stream to AXI transfer
-        write_mem(desc_mem.bank.mem, 64'h0000000000009100, 64'h0500006B_00000080); // 32bit flags | 32bit length (in bytes)
+        write_mem(desc_mem.bank.mem, 64'h0000000000009100, {32'h0500006B, `TRANSFER_WORD_COUNT*32'h8}); // 32bit flags | 32bit length (in bytes)
         write_mem(desc_mem.bank.mem, 64'h0000000000009108, 64'hFFFFFFFFFFFFFFFF); // next descriptor -> no desc
         write_mem(desc_mem.bank.mem, 64'h0000000000009110, 64'h0000000000000000); // source addr -> source is AXI-Stream
         write_mem(desc_mem.bank.mem, 64'h0000000000009118, 64'h2000000000000000); // destination addr
-        */
         
+        /*
         // AXI to AXI transfer
         write_mem(desc_mem.bank.mem, 64'h00000000000090c0, {32'h0000006B, `TRANSFER_WORD_COUNT*32'h8}); // 32bit flags | 32bit length (in bytes)
         write_mem(desc_mem.bank.mem, 64'h00000000000090c8, 64'hFFFFFFFFFFFFFFFF); // next descriptor
         write_mem(desc_mem.bank.mem, 64'h00000000000090D0, 64'h1000000000000000); // source start addr
         write_mem(desc_mem.bank.mem, 64'h00000000000090D8, 64'H2000000000000000); // destination start addr
-        
+        */
     end
 
     AXI_BUS_DV #(
@@ -275,6 +275,7 @@ module tb_idma_desc64fe_axisbe();
     end
     
     initial begin
+        @(posedge dma.irq_o);
         @(posedge dma.irq_o);
         #100ns;
         

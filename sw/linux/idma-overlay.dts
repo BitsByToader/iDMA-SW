@@ -16,11 +16,12 @@
             #address-cells = <2>;
             #size-cells = <2>;
 
-            idma_dev: idma@43c00000 {
+            idma_dev: idma@a0000000 {
                 compatible = "pulp,idma-provider";
                 reg = <0x0 0xa0000000 0x0 0x1000>;                                                                                                                            
                 interrupt-parent = <&gic>;
                 interrupts = <0 89 1>;
+                //dma-coherent;
             };
         };
     };
