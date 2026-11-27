@@ -89,8 +89,8 @@ run:
 	@echo
 	@echo "-- RUN ---------------------"
 
-	@rm -f *.mem
-	@ln -s ../../../test/wrapper/*.mem .
+#	@rm -f *.mem
+#	@ln -s ../../../test/wrapper/*.mem .
 
 	@rm -rf logs
 	@mkdir -p logs
