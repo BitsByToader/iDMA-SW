@@ -1,0 +1,16 @@
+{
+  "flags": "target/sim/verilator/input.vc",
+  "incdirs": [
+    "src/include",
+    "test"
+  ],
+  "index": [
+    {
+      "dirs": [
+        "src",
+        "test",
+        ".bender/git/checkouts"
+      ]
+    }
+  ]
+}
