@@ -1,5 +1,5 @@
 {
-  "flags": "target/sim/verilator/input.vc",
+  "flags": "-f .slang/files.f",
   "incdirs": [
     "src/include",
     "test"

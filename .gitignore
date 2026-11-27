@@ -4,6 +4,7 @@
 .vscode
 .dvt
 dvt_build.log
+.slang/files.f
 
 .bender
 doc/build
