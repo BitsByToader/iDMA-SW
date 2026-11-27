@@ -45,10 +45,14 @@ VERILATOR_FLAGS += -x-assign 1
 VERILATOR_FLAGS += --Wno-fatal
 # Make waveforms
 VERILATOR_FLAGS += --trace
+# Add structs, params to waveforms
+VERILATOR_FLAGS += --trace-params --trace-structs
 # Check SystemVerilog assertions
 VERILATOR_FLAGS += --assert
 # Generate coverage analysis
 #VERILATOR_FLAGS += --coverage
+# Generate SAIF
+#VERILATOR_FLAGS += --trace-saif
 # Run Verilator in debug mode
 # VERILATOR_FLAGS += --debug
 # VERILATOR_FALGS += --runtime-debug
