@@ -312,8 +312,8 @@ module tb_idma_desc64fe_axisbe();
         .TestTime(1ns)
     ) write_drv = new(write_stream_if);
     
-    `AXI_STREAM_ASSIGN_FROM_REQ(write_stream_if, wr_stream_req);
-    `AXI_STREAM_ASSIGN_TO_RSP(wr_stream_rsp, write_stream_if);
+    `AXI_STREAM_ASSIGN_FROM_REQ(write_stream_if, wr_stream_req)
+    `AXI_STREAM_ASSIGN_TO_RSP(wr_stream_rsp, write_stream_if)
     
     AXI_STREAM_BUS_DV #(
         .DataWidth(64),
@@ -330,8 +330,8 @@ module tb_idma_desc64fe_axisbe();
         .TestTime(1ns)
     ) read_drv = new(read_stream_if);
     
-    `AXI_STREAM_ASSIGN_TO_REQ(rd_stream_req, read_stream_if);
-    `AXI_STREAM_ASSIGN_FROM_RSP(read_stream_if, rd_stream_rsp);
+    `AXI_STREAM_ASSIGN_TO_REQ(rd_stream_req, read_stream_if)
+    `AXI_STREAM_ASSIGN_FROM_RSP(read_stream_if, rd_stream_rsp)
     
     logic [63:0] fake_accelerator_data_q [$];
     logic fake_accelerator_last_q [$];

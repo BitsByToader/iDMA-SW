@@ -1,5 +1,5 @@
 {
-  "flags": "-f .slang/files.f",
+  "flags": "-f .slang/files.f --waiver-file .slang/waivers.f --timescale 1ns/1ps",
   "incdirs": [
     "src/include",
     "test"
