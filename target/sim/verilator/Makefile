@@ -31,6 +31,9 @@ else
   VERILATOR_COVERAGE = $(VERILATOR_ROOT)/bin/verilator_coverage
 endif
 
+export CPATH := /opt/homebrew/include$(if $(CPATH),:$(CPATH))
+export LIBRARY_PATH := /opt/homebrew/lib$(if $(LIBRARY_PATH),:$(LIBRARY_PATH))
+
 # Run on as many cores as possible
 VERILATOR_FLAGS += -j 0
 # Generate executable form
@@ -44,7 +47,7 @@ VERILATOR_FLAGS += -x-assign 1
 # Make warnings non-fatal
 VERILATOR_FLAGS += --Wno-fatal
 # Make waveforms
-VERILATOR_FLAGS += --trace
+VERILATOR_FLAGS += --trace-fst
 # Add structs, params to waveforms
 VERILATOR_FLAGS += --trace-params --trace-structs
 # Check SystemVerilog assertions

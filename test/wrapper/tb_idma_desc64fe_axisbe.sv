@@ -1,3 +1,5 @@
+`timescale 1ns/1ps
+
 `include "register_interface/typedef.svh"
 `include "idma/typedef.svh"
 `include "axi/typedef.svh"

@@ -2,6 +2,8 @@
 `include "axi/typedef.svh"
 `include "idma/typedef.svh"
 
+`timescale 1ns/1ps
+
 /// iDMA top containing an AXI 64-bit descriptor based front-end and an AXI-Stream backend.
 module idma_desc64fe_axisbe_wrap #(
     /// Width of the addresses
